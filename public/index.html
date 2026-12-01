@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7fb">
+    <title>Notes | Homelab</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Homelab Notes home">
+          <span class="brand-mark" aria-hidden="true">n</span>
+          <span>Homelab <strong>Notes</strong></span>
+        </a>
+        <div class="topbar-actions">
+          <button class="button button-quiet" id="show-notes" type="button" aria-pressed="true">Notes</button>
+          <button class="button button-quiet" id="show-trash" type="button" aria-pressed="false">
+            Trash <span class="trash-count" id="trash-count">0</span>
+          </button>
+          <button class="button button-primary" id="new-note" type="button">+ New note</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro">
+          <p class="eyebrow">A little space for your thoughts</p>
+          <h1 id="page-title">Your notes</h1>
+          <p class="intro-copy" id="page-copy">Keep ideas, reminders, and the little things you don't want to forget.</p>
+        </section>
+
+        <form class="editor" id="note-form" hidden>
+          <div class="editor-heading">
+            <div>
+              <p class="eyebrow" id="editor-eyebrow">New note</p>
+              <h2 id="editor-title">What’s on your mind?</h2>
+            </div>
+            <button class="icon-button" id="close-editor" type="button" aria-label="Close editor">×</button>
+          </div>
+          <label class="sr-only" for="note-title">Note title</label>
+          <input id="note-title" name="title" maxlength="120" placeholder="Give this note a title" required>
+          <label class="sr-only" for="note-content">Note content</label>
+          <textarea id="note-content" name="content" maxlength="20000" rows="5" placeholder="Start writing..."></textarea>
+          <div class="editor-options">
+            <label class="field-label" for="note-color">Color
+              <select id="note-color" name="color">
+                <option value="yellow">Butter</option>
+                <option value="pink">Rose</option>
+                <option value="blue">Sky</option>
+                <option value="green">Mint</option>
+                <option value="lavender">Lilac</option>
+              </select>
+            </label>
+            <label class="field-label tag-input" for="note-tags">Category tags
+              <input id="note-tags" name="tags" placeholder="home, ideas, remember">
+            </label>
+          </div>
+          <p class="form-hint">Separate tags with commas. Notes are plain text and shared with anyone who can access this service.</p>
+          <div class="editor-footer">
+            <p class="form-error" id="form-error" role="alert"></p>
+            <div class="editor-buttons">
+              <button class="button button-quiet" id="cancel-editor" type="button">Cancel</button>
+              <button class="button button-primary" type="submit">Save note</button>
+            </div>
+          </div>
+        </form>
+
+        <section class="board">
+          <div class="board-toolbar">
+            <div>
+              <h2 class="section-title" id="board-title">All notes</h2>
+              <p class="board-count" id="board-count" aria-live="polite"></p>
+            </div>
+            <div class="filters" id="tag-filters" aria-label="Filter notes by tag"></div>
+          </div>
+          <p class="page-error" id="page-error" role="alert"></p>
+          <div class="notes-grid" id="notes-grid" aria-live="polite"></div>
+          <div class="empty-state" id="empty-state" hidden>
+            <span class="empty-icon" aria-hidden="true">✦</span>
+            <h3 id="empty-title">A blank page is full of possibility.</h3>
+            <p id="empty-copy">Create your first note and it’ll show up here.</p>
+            <button class="button button-primary" id="empty-new-note" type="button">Create a note</button>
+          </div>
+        </section>
+      </main>
+      <footer class="site-footer">Just for you and your people <span aria-hidden="true">·</span> Kept tidy, not complicated</footer>
+    </div>
+  </body>
+</html>
