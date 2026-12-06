@@ -110,6 +110,7 @@ function createDatabase(dbPath) {
   database.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
     PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS notes (
