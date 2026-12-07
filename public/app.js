@@ -125,7 +125,7 @@ function renderNote(note) {
         setPageError(error.message);
       }
     }));
-    card.insertBefore(meta, actions);
+    card.append(meta);
   } else {
     const updatedAt = new Date(note.updatedAt);
     const meta = element("p", "note-meta", `Updated ${updatedAt.toLocaleDateString()}`);
@@ -143,7 +143,7 @@ function renderNote(note) {
         }
       })
     );
-    card.insertBefore(meta, actions);
+    card.append(meta);
   }
   card.append(actions);
   return card;
