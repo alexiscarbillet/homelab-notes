@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { authzMetrics, identityFromRequest, recordDenied } from "./identity.js";
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -352,7 +353,7 @@ function noteMetrics(database, dbPath) {
     "# TYPE homelab_notes_db_query_duration_seconds gauge",
     `homelab_notes_db_query_duration_seconds ${queryDuration}`,
     ""
-  ].join("\n");
+  ].join("\n") + authzMetrics();
 }
 
 function sendMetrics(response, database, dbPath) {
@@ -363,6 +364,39 @@ function sendMetrics(response, database, dbPath) {
     "X-Content-Type-Options": "nosniff"
   });
   response.end(body);
+}
+
+// Certificate sign-in (src/identity.js, homelab-docs app-identity.md): one shared household
+// notebook. Every personal certificate can read and write it; the admin role adds nothing here
+// because the app has no admin-only feature. Device certificates and no certificate get 401.
+function requireIdentity(request, env, action) {
+  const identity = identityFromRequest(request, env);
+  if (!identity) {
+    recordDenied({
+      reason: "unauthenticated",
+      action,
+      path: new URL(request.url, "http://localhost").pathname
+    });
+    throw new HttpError(401, "Open this page with your personal lab certificate.");
+  }
+  return identity;
+}
+
+// Only Prometheus metrics, on their own port (METRICS_PORT) so the user port can stay reachable
+// from Traefik only.
+export function createMetricsServer(app) {
+  return createServer((request, response) => {
+    const { pathname } = new URL(request.url, "http://localhost");
+    try {
+      if (request.method === "GET" && pathname === "/metrics") {
+        return sendMetrics(response, app.database, app.dbPath);
+      }
+      return sendJson(response, 404, { error: "Not found." });
+    } catch (error) {
+      logError("metrics_failed", error, request);
+      return sendJson(response, 500, { error: "Internal server error." });
+    }
+  });
 }
 
 function parseNoteId(pathname, pattern) {
@@ -379,9 +413,11 @@ function parseNoteId(pathname, pattern) {
 
 export function createApp({
   dbPath = readDatabasePath(process.env.DB_PATH),
+  env = process.env,
   clock = () => new Date()
 } = {}) {
   const database = createDatabase(dbPath);
+  const separateMetrics = Boolean(env.METRICS_PORT);
   purgeExpired(database, clock);
 
   const server = createServer(async (request, response) => {
@@ -393,8 +429,14 @@ export function createApp({
         database.prepare("SELECT 1").get();
         return sendJson(response, 200, { status: "ok" });
       }
-      if (request.method === "GET" && pathname === "/metrics") {
+      if (request.method === "GET" && pathname === "/metrics" && !separateMetrics) {
         return sendMetrics(response, database, dbPath);
+      }
+      if (pathname.startsWith("/api/")) {
+        const identity = requireIdentity(request, env, pathname === "/api/me" ? "me.read" : "notes.api");
+        if (request.method === "GET" && pathname === "/api/me") {
+          return sendJson(response, 200, { user: { username: identity.user, role: identity.role } });
+        }
       }
       if (request.method === "GET" && pathname === "/api/notes") {
         return sendJson(response, 200, {
@@ -501,6 +543,8 @@ export function createApp({
     }
   }, 24 * 60 * 60 * 1000);
   purgeTimer.unref();
+  server.database = database;
+  server.dbPath = dbPath;
   server.on("close", () => {
     clearInterval(purgeTimer);
     database.close();

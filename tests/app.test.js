@@ -4,40 +4,57 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createApp } from "../src/app.js";
+import { createApp, createMetricsServer } from "../src/app.js";
+import { resetAuthzMetrics } from "../src/identity.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-async function startApp(t) {
+// What Traefik's passTLSClientCert middleware sends for a personal certificate.
+const cert = (role, user) => encodeURIComponent(`Subject="OU=${role},CN=${user}"`);
+const as = (user, role = "member") => ({ "X-Forwarded-Tls-Client-Cert-Info": cert(role, user) });
+const NOBODY = {};
+
+// fetch keeps connections alive; drop them so close() returns (and the database closes) at once.
+function closeServer(server) {
+  if (!server.listening) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  });
+}
+
+async function startApp(t, env = { IDENTITY_REQUIRED: "true" }) {
   const directory = await mkdtemp(join(tmpdir(), "homelab-notes-test-"));
   let currentTime = new Date("2026-01-01T12:00:00.000Z");
   const server = createApp({
     dbPath: join(directory, "notes.sqlite"),
+    env,
     clock: () => new Date(currentTime)
+  });
+  // One hook, in order: hooks run in registration order, and Windows cannot delete an open database.
+  t.after(async () => {
+    await closeServer(server);
+    await rm(directory, { recursive: true, force: true });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const address = server.address();
-  t.after(async () => {
-    await new Promise((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    });
-    await rm(directory, { recursive: true, force: true });
-  });
 
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    server,
+    baseUrl: `http://127.0.0.1:${server.address().port}`,
     advanceTime(milliseconds) {
       currentTime = new Date(currentTime.getTime() + milliseconds);
     }
   };
 }
 
-async function jsonRequest(baseUrl, path, options = {}) {
+// Requests come from a member's certificate unless the test says otherwise.
+async function jsonRequest(baseUrl, path, options = {}, identity = as("bob")) {
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...identity,
       ...options.headers
     }
   });
@@ -74,7 +91,7 @@ test("creates notes, filters by tag, and exposes metrics", async (t) => {
   assert.equal(filtered.body.notes.length, 1);
   assert.equal(filtered.body.notes[0].id, created.body.note.id);
 
-  const metrics = await jsonRequest(baseUrl, "/metrics");
+  const metrics = await jsonRequest(baseUrl, "/metrics", {}, NOBODY);
   assert.match(metrics.body, /homelab_notes_active 1/);
   assert.match(metrics.body, /homelab_notes_trash 0/);
   assert.match(metrics.body, /homelab_notes_db_up 1/);
@@ -153,11 +170,79 @@ test("rejects invalid note fields without creating a row", async (t) => {
 
 test("serves the board and health endpoint", async (t) => {
   const { baseUrl } = await startApp(t);
-  const health = await jsonRequest(baseUrl, "/healthz");
-  const home = await jsonRequest(baseUrl, "/");
+  const health = await jsonRequest(baseUrl, "/healthz", {}, NOBODY);
+  const home = await jsonRequest(baseUrl, "/", {}, NOBODY);
 
   assert.equal(health.response.status, 200);
   assert.deepEqual(health.body, { status: "ok" });
   assert.equal(home.response.status, 200);
   assert.match(home.body, /Homelab/);
+});
+
+test("keeps the notebook to personal certificates and counts refusals", async (t) => {
+  resetAuthzMetrics();
+  const { baseUrl } = await startApp(t);
+  const page = await jsonRequest(baseUrl, "/", {}, NOBODY);
+  const anonymous = await jsonRequest(baseUrl, "/api/notes", {}, NOBODY);
+  const device = await jsonRequest(baseUrl, "/api/notes", {}, {
+    "X-Forwarded-Tls-Client-Cert-Info": encodeURIComponent('Subject="CN=device1"')
+  });
+  const write = await jsonRequest(baseUrl, "/api/notes", {
+    method: "POST",
+    body: JSON.stringify(notePayload())
+  }, NOBODY);
+  const me = await jsonRequest(baseUrl, "/api/me", {}, as("alice", "admin"));
+  const metrics = await jsonRequest(baseUrl, "/metrics", {}, NOBODY);
+
+  assert.equal(page.response.status, 200);
+  assert.equal(anonymous.response.status, 401);
+  assert.match(anonymous.body.error, /certificate/);
+  assert.equal(device.response.status, 401);
+  assert.equal(write.response.status, 401);
+  assert.deepEqual(me.body, { user: { username: "alice", role: "admin" } });
+  assert.match(metrics.body,
+    /homelab_authz_denied_total\{reason="unauthenticated",action="notes\.api",user="",role=""\} 3/);
+  assert.match(metrics.body, /homelab_notes_active 0/);
+});
+
+test("admin and member share one notebook with the same rights", async (t) => {
+  const { baseUrl } = await startApp(t);
+  const admin = as("alice", "admin");
+  const member = as("bob");
+  const created = await jsonRequest(baseUrl, "/api/notes", {
+    method: "POST",
+    body: JSON.stringify(notePayload())
+  }, admin);
+  const id = created.body.note.id;
+  const seen = await jsonRequest(baseUrl, "/api/notes", {}, member);
+  const edited = await jsonRequest(baseUrl, `/api/notes/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(notePayload({ title: "Edited by a member" }))
+  }, member);
+  const removed = await jsonRequest(baseUrl, `/api/notes/${id}`, { method: "DELETE" }, member);
+  const restored = await jsonRequest(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, member);
+
+  assert.equal(created.response.status, 201);
+  assert.equal(seen.body.notes.length, 1);
+  assert.equal(edited.response.status, 200);
+  assert.equal(edited.body.note.title, "Edited by a member");
+  assert.equal(removed.response.status, 200);
+  assert.equal(restored.response.status, 200);
+});
+
+test("with METRICS_PORT, /metrics is only on the metrics server", async (t) => {
+  const { server, baseUrl } = await startApp(t, { IDENTITY_REQUIRED: "true", METRICS_PORT: "9464" });
+  const metricsServer = createMetricsServer(server);
+  metricsServer.listen(0, "127.0.0.1");
+  await once(metricsServer, "listening");
+  t.after(() => closeServer(metricsServer));
+  const metricsUrl = `http://127.0.0.1:${metricsServer.address().port}`;
+  const onApp = await jsonRequest(baseUrl, "/metrics", {}, NOBODY);
+  const onMetrics = await jsonRequest(metricsUrl, "/metrics", {}, NOBODY);
+  const otherPath = await jsonRequest(metricsUrl, "/api/notes");
+
+  assert.equal(onApp.response.status, 404);
+  assert.equal(onMetrics.response.status, 200);
+  assert.match(onMetrics.body, /homelab_notes_db_up 1/);
+  assert.equal(otherPath.response.status, 404);
 });
