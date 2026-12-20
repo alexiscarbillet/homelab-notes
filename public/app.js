@@ -1,3 +1,5 @@
+import { renderMarkdown, toggleTask } from "./markdown.js";
+
 const form = document.querySelector("#note-form");
 const titleInput = document.querySelector("#note-title");
 const contentInput = document.querySelector("#note-content");
@@ -11,6 +13,9 @@ const filters = document.querySelector("#tag-filters");
 const trashCount = document.querySelector("#trash-count");
 const notesButton = document.querySelector("#show-notes");
 const trashButton = document.querySelector("#show-trash");
+const previewPane = document.querySelector("#note-preview");
+const writeTab = document.querySelector("#tab-write");
+const previewTab = document.querySelector("#tab-preview");
 
 let editingId = null;
 let currentTag = null;
@@ -48,9 +53,23 @@ function setPageError(message = "") {
   pageError.textContent = message;
 }
 
+function showPreview(preview) {
+  writeTab.setAttribute("aria-selected", String(!preview));
+  previewTab.setAttribute("aria-selected", String(preview));
+  contentInput.hidden = preview;
+  previewPane.hidden = !preview;
+  if (preview) {
+    const rendered = renderMarkdown(contentInput.value);
+    previewPane.replaceChildren(rendered.childNodes.length ? rendered : element("p", "note-preview-empty", "Nothing to preview yet."));
+  } else {
+    contentInput.focus();
+  }
+}
+
 function setEditing(note = null) {
   editingId = note?.id ?? null;
   form.reset();
+  showPreview(false);
   formError.textContent = "";
   if (note) {
     titleInput.value = note.title;
@@ -69,6 +88,7 @@ function closeEditor() {
   form.hidden = true;
   editingId = null;
   form.reset();
+  showPreview(false);
   formError.textContent = "";
 }
 
@@ -105,7 +125,29 @@ function makeAction(label, className, handler) {
 function renderNote(note) {
   const card = element("article", `note-card color-${note.color}`);
   const heading = element("h3", "", note.title);
-  const content = element("p", "note-content", note.content || " ");
+  const content = element("div", "note-content markdown");
+  content.append(renderMarkdown(note.content, { interactive: !showingTrash }));
+  content.addEventListener("change", async (event) => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox") {
+      return;
+    }
+    box.disabled = true;
+    try {
+      const updated = toggleTask(note.content, Number(box.dataset.taskIndex));
+      await request(`/api/notes/${encodeURIComponent(note.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ title: note.title, content: updated, color: note.color, tags: note.tags })
+      });
+      note.content = updated;
+      box.setAttribute("aria-label", box.checked ? "Done: untick" : "To do: tick");
+    } catch (error) {
+      box.checked = !box.checked;
+      setPageError(error.message);
+    } finally {
+      box.disabled = false;
+    }
+  });
   const tags = element("div", "note-tags");
   for (const tag of note.tags) {
     tags.append(element("span", "note-tag", tag));
@@ -218,6 +260,8 @@ document.querySelector("#new-note").addEventListener("click", () => setEditing()
 document.querySelector("#empty-new-note").addEventListener("click", () => setEditing());
 document.querySelector("#close-editor").addEventListener("click", closeEditor);
 document.querySelector("#cancel-editor").addEventListener("click", closeEditor);
+writeTab.addEventListener("click", () => showPreview(false));
+previewTab.addEventListener("click", () => showPreview(true));
 notesButton.addEventListener("click", () => {
   showingTrash = false;
   currentTag = null;

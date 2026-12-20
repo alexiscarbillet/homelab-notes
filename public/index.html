@@ -51,8 +51,13 @@
           </div>
           <label class="sr-only" for="note-title">Note title</label>
           <input id="note-title" name="title" maxlength="120" placeholder="Give this note a title" required>
+          <div class="editor-tabs" role="tablist" aria-label="Editor view">
+            <button class="editor-tab" id="tab-write" type="button" role="tab" aria-selected="true" aria-controls="note-content">Write</button>
+            <button class="editor-tab" id="tab-preview" type="button" role="tab" aria-selected="false" aria-controls="note-preview">Preview</button>
+          </div>
           <label class="sr-only" for="note-content">Note content</label>
-          <textarea id="note-content" name="content" maxlength="20000" rows="5" placeholder="Start writing..."></textarea>
+          <textarea id="note-content" name="content" maxlength="20000" rows="8" placeholder="Start writing... Markdown works: **bold**, # heading, - list, - [ ] task"></textarea>
+          <div class="note-preview markdown" id="note-preview" role="tabpanel" aria-label="Preview" hidden></div>
           <div class="editor-options">
             <label class="field-label" for="note-color">Color
               <select id="note-color" name="color">
@@ -67,7 +72,19 @@
               <input id="note-tags" name="tags" placeholder="home, ideas, remember">
             </label>
           </div>
-          <p class="form-hint">Separate tags with commas. Notes are plain text and shared with anyone who can access this service.</p>
+          <p class="form-hint">Separate tags with commas. Notes are shared with anyone who can access this service.</p>
+          <details class="markdown-help">
+            <summary>Markdown</summary>
+            <dl>
+              <dt><code># Title</code>, <code>## Subtitle</code></dt><dd>headings</dd>
+              <dt><code>**bold**</code>, <code>_italic_</code>, <code>~~struck~~</code></dt><dd>emphasis</dd>
+              <dt><code>- item</code>, <code>1. item</code></dt><dd>lists; indent by two spaces to nest</dd>
+              <dt><code>- [ ] task</code>, <code>- [x] done</code></dt><dd>tasks, tick them on the note</dd>
+              <dt><code>[text](https://…)</code></dt><dd>links; plain addresses become links too</dd>
+              <dt><code>&gt; quote</code>, <code>`code`</code>, <code>```</code> block, <code>---</code> line</dt><dd>other blocks</dd>
+              <dt><code>| A | B |</code> then <code>|---|---|</code></dt><dd>tables</dd>
+            </dl>
+          </details>
           <div class="editor-footer">
             <p class="form-error" id="form-error" role="alert"></p>
             <div class="editor-buttons">

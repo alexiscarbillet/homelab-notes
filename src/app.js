@@ -15,6 +15,7 @@ const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public")
 const STATIC_FILES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/markdown.js", ["markdown.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
   ["/favicon.svg", ["favicon.svg", "image/svg+xml"]],
   ["/icon-192.png", ["icon-192.png", "image/png"]],

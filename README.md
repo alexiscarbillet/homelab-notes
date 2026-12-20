@@ -6,6 +6,10 @@ custom project, not a fork.
 ## Features
 
 - Create, edit, and color notes.
+- Write notes in Markdown: headings, bold, italic, lists, task lists (tick them
+  on the note), links, quotes, code and tables, with a preview in the editor.
+  The renderer (`public/markdown.js`) builds DOM nodes and never uses
+  `innerHTML`; links keep only http, https and mailto addresses.
 - Add category tags and filter the board by tag.
 - Move notes to trash and restore them within seven days. Expired notes are
   permanently purged at startup, during trash/restore requests, and daily.

@@ -179,6 +179,17 @@ test("serves the board and health endpoint", async (t) => {
   assert.match(home.body, /Homelab/);
 });
 
+test("serves the Markdown renderer the page imports", async (t) => {
+  const { baseUrl } = await startApp(t);
+  const app = await jsonRequest(baseUrl, "/app.js", {}, NOBODY);
+  const markdown = await jsonRequest(baseUrl, "/markdown.js", {}, NOBODY);
+
+  assert.match(app.body, /from "\.\/markdown\.js"/);
+  assert.equal(markdown.response.status, 200);
+  assert.match(markdown.response.headers.get("content-type"), /^text\/javascript/);
+  assert.match(markdown.body, /export function renderMarkdown/);
+});
+
 test("keeps the notebook to personal certificates and counts refusals", async (t) => {
   resetAuthzMetrics();
   const { baseUrl } = await startApp(t);
